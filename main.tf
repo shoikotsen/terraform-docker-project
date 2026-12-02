@@ -9,13 +9,19 @@ terraform {
   }
 }
 
-# Windows Docker Desktop engine. Docker CLI on this machine uses the same pipe.
+# Docker endpoint can be overridden on Linux GitHub Actions using TF_VAR_docker_host.
+variable "docker_host" {
+  description = "Docker Engine endpoint for Terraform deployments"
+  type        = string
+  default     = "npipe:////.//pipe//docker_engine"
+}
+
 provider "docker" {
-  host = "npipe:////.//pipe//docker_engine"
+  host = var.docker_host
 }
 
 locals {
-  # Docker Desktop accepts Windows paths with forward slashes for bind mounts.
+  # Supports Windows local development and Linux GitHub Actions runners.
   nginx_configuration = replace(abspath("${path.module}/nginx/default.conf"), "\\", "/")
 }
 
@@ -28,8 +34,7 @@ resource "docker_image" "nginx" {
   keep_locally = true
 }
 
-# Run 'docker build -t secure-web-flask:1.0 ./flask' once before terraform apply.
-# The image is built from the application source in this repository.
+# Build the Flask image before terraform apply (local terminal or CI build step).
 resource "docker_image" "flask" {
   name         = "secure-web-flask:1.0"
   keep_locally = true
@@ -44,7 +49,7 @@ resource "docker_container" "flask" {
     aliases = ["app"]
   }
 
-  # No ports block: backend is not published on the Windows host.
+  # No ports block: backend is not published on the host.
 }
 
 resource "docker_container" "nginx" {
@@ -61,7 +66,7 @@ resource "docker_container" "nginx" {
     ip       = "127.0.0.1"
   }
 
-  # User-defined bind mount for Nginx reverse proxy configuration.
+  # Bind-mounted reverse-proxy config.
   volumes {
     host_path      = local.nginx_configuration
     container_path = "/etc/nginx/conf.d/default.conf"
