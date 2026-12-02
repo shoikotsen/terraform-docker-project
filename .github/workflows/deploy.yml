@@ -1,0 +1,87 @@
+name: CI/CD Pipeline Integration
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-deploy-test:
+    name: Build, deploy, verify and clean up
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      TF_VAR_docker_host: unix:///var/run/docker.sock
+      TF_IN_AUTOMATION: "true"
+
+    steps:
+      - name: Check out GitHub repository
+        uses: actions/checkout@v4
+
+      - name: Install Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+
+      - name: Verify Docker and Terraform
+        run: |
+          docker version
+          terraform version
+
+      - name: Build Flask application image
+        run: docker build -t secure-web-flask:1.0 ./flask
+
+      - name: Initialize and validate infrastructure
+        run: |
+          terraform init -input=false
+          terraform fmt -check
+          terraform validate
+
+      - name: Deploy with Terraform
+        run: terraform apply -auto-approve -input=false
+
+      - name: Verify containers, networking, bind mount and application
+        run: |
+          set -euo pipefail
+          docker ps
+          docker network inspect secure_web_network
+          docker inspect web --format '{{json .Mounts}}'
+          docker exec web wget -qO- http://app:5000/health
+
+          # The internal Flask port must not be published to the runner host.
+          if [ -n "$(docker port app)" ]; then
+            echo "Flask unexpectedly exposes a host port" >&2
+            exit 1
+          fi
+
+          # Readiness may take a few seconds after Docker reports a started container.
+          for attempt in $(seq 1 20); do
+            if curl --fail --silent http://127.0.0.1:8080/health | grep -q '"status":"ok"'; then
+              echo "PASS: Nginx forwarded HTTP /health to Flask"
+              break
+            fi
+            if [ "$attempt" -eq 20 ]; then
+              echo "FAIL: health endpoint was not ready" >&2
+              exit 1
+            fi
+            sleep 2
+          done
+
+          curl --fail --show-error --silent http://127.0.0.1:8080/
+          echo
+          echo "PASS: application responds through Nginx; Flask remains private"
+
+      - name: Verify repeat Terraform plan is unchanged
+        run: terraform plan -detailed-exitcode -input=false
+
+      - name: Destroy temporary CI infrastructure
+        if: always()
+        run: |
+          if [ -d .terraform ]; then
+            terraform destroy -auto-approve -input=false
+          fi
