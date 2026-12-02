@@ -65,6 +65,12 @@ GitHub secrets, or self-hosted runner is required. The job's Docker deployment i
 GitHub-hosted runners are ephemeral and cleanup destroys the resources. It is intended to
 prove a functioning CI/CD build/deploy/test workflow, not to host a permanent website.
 
+**Automated trigger verification:** For the separate 25-point *Automated CI Trigger* grading requirement,
+make a genuine documentation or code change and push it to `main`. Open the resulting workflow run
+and confirm its event is **push** (rather than **workflow_dispatch**). Capture the run summary
+showing **Success** and the push event. A manually dispatched successful run demonstrates the
+builder but does not, by itself, prove the automated trigger.
+
 **Grading evidence to capture from the Actions run:**
 - Repository code including the `.tf`, Dockerfile, and workflow files.
 - A `push`-triggered green successful workflow run.
